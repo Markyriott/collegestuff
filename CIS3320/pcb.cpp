@@ -6,6 +6,7 @@
 #include <vector>
 using namespace std;
 
+enum Algorithm{ FCFS, RR, SRTF };
 
 // PCB object
 struct PCB {
@@ -24,6 +25,7 @@ private:
     PCB pcb_items[MAX_QUEUE_SIZE];
     int head;
     int length;
+    Algorithm algorithm;
     PCB fpcb_items[MAX_QUEUE_SIZE];
     int fhead;
     int flength;
@@ -31,6 +33,7 @@ private:
     struct pTiming {
             int arrivalTime;
             int iBurstTime;
+            int rBurstTime;
             int completionTime;
             int turnaroundTime;
             int waitingTime;
@@ -39,7 +42,7 @@ private:
 
 public:
 
-    PCBQueue() : head(0), length(0), time(0), fhead(0), flength(0) {}
+    PCBQueue(Algorithm a) : algorithm(a), head(0), length(0), time(0), fhead(0), flength(0) {}
     bool isEmpty() const { return (length == 0 && flength == 0); }
     bool isFull() const { return length == MAX_QUEUE_SIZE; }  
     map<int, pTiming> pTimes;
@@ -48,12 +51,19 @@ public:
     bool put(const PCB& p) {
         if (isFull()) return false;
         
-        if (pTimes.count(p.pid) == 0){ pTimes[p.pid] = pTiming{p.arrivalTime,p.burstTime, 0, 0,0, -1}; }
+        if (pTimes.count(p.pid) == 0){ pTimes[p.pid] = pTiming{p.arrivalTime,p.burstTime, p.burstTime, 0, 0,0, -1}; }
         
         if (time < p.arrivalTime) {
             int ftail = (fhead + flength) % MAX_QUEUE_SIZE;
             fpcb_items[ftail] = p;
             flength++;
+            return true;
+        }
+
+        pTimes[p.pid].rBurstTime = p.burstTime;
+    
+        if (algorithm == SRTF) {
+            insert_front(p); 
             return true;
         }
 
@@ -66,6 +76,7 @@ public:
     // Function to retrieve pcb from the queue.
     bool get(PCB& p) {
         if (isEmpty()) return false;
+        if (length == 0 && flength > 0) { addTime(fpcb_items[fhead].arrivalTime - time);}
 
         p = pcb_items[head];
         
@@ -79,17 +90,29 @@ public:
         return true;
     }
 
+    void insert_front(PCB p) {
+        int pos = length;
+        while ( pos > 0 && pcb_items[(head + pos - 1) % MAX_QUEUE_SIZE].burstTime > p.burstTime ){
+            pcb_items[(head + pos) % MAX_QUEUE_SIZE] = pcb_items[(head + pos - 1) % MAX_QUEUE_SIZE];
+            --pos;
+        }
+
+        pcb_items[(head + pos) % MAX_QUEUE_SIZE] = p;
+        ++length;
+    }
+
     void terminate(PCB& p) {
         pTimes[p.pid].completionTime = time;
         pTimes[p.pid].turnaroundTime = time - p.arrivalTime;
         pTimes[p.pid].waitingTime = pTimes[p.pid].turnaroundTime - pTimes[p.pid].iBurstTime; 
     }
     
+    bool preemptCheck(const int tr){
+        return length != 0 && tr > pcb_items[head].burstTime;
+    }
+
     void addTime(int t) { 
         time += t;
-        cout << time << endl;
-
-        cout << flength << endl;
         while (flength > 0 && fpcb_items[fhead].arrivalTime <= time){
             PCB p = fpcb_items[fhead];
             fhead = (fhead + 1) % MAX_QUEUE_SIZE;
@@ -153,15 +176,36 @@ void rr(PCBQueue& queue){
     queue.printTimes();
 }
 
-int main() {
-    PCBQueue queue; // Creates queue object
+void srtf(PCBQueue& queue){
+    while (!queue.isEmpty()){
+        PCB p;
+        queue.get(p);
+        int i = 0;
+        for(; i < p.burstTime; i++){
+            if (queue.preemptCheck(p.burstTime - i)){
+                queue.put(PCB{p.pid, p.status, p.priority, p.burstTime - i, p.arrivalTime});
+                break;
+            }
+            queue.addTime(1);
+        }
+        if (i == p.burstTime) { queue.terminate(p); }
+    }
+    queue.printTimes();
+}
 
+int main() {
+    int a;
+    cout << "Select the algorithm: \n" << "1. First Come First Serve\n2. Round Robin\n3. Shortest Remaining Time First" << endl;
+    cin >> a;
+
+    PCBQueue queue(static_cast<Algorithm>(a - 1)); // Creates queue object
+    
     ifstream file("data.txt"); //Opens data file
     if (!file){
         cerr << "Error opening data.txt\n";
         return 1;
     }
-
+    
     // adds every pcb to the queue until the queue is full.
     PCB ip;
     while (file >> ip.pid >> ip.status >> ip.priority >> ip.burstTime >> ip.arrivalTime){ 
@@ -174,8 +218,16 @@ int main() {
     file.close();
     cout << "\n";
 
-    fcfs(queue);
-    // rr(queue);
+    switch(a){
+        case 2: 
+        rr(queue);
+        break;
+        case 3: 
+        srtf(queue);
+        break;
+        default:
+        fcfs(queue);
+    }
     return 0;
 }
 
